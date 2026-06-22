@@ -1,0 +1,139 @@
+"""
+Kiểm tra định dạng bài nộp trước khi submit.
+Chạy: python check_lab.py
+
+⚠️ Lỗi định dạng khiến script chấm tự động không chạy → trừ 5 điểm thủ tục.
+"""
+
+import json
+import os
+import re
+import sys
+import subprocess
+
+
+def check_file(path: str, required: bool = True) -> bool:
+    if os.path.exists(path):
+        print(f"  ✅ {path}")
+        return True
+    elif required:
+        print(f"  ❌ THIẾU: {path}")
+        return False
+    else:
+        print(f"  ⚠️  Optional: {path}")
+        return True
+
+
+def check_json(path: str, required_keys: list[str]) -> bool:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        missing = [k for k in required_keys if k not in data]
+        if missing:
+            print(f"  ❌ {path} thiếu keys: {missing}")
+            return False
+        print(f"  ✅ {path} — keys OK")
+        return True
+    except (json.JSONDecodeError, FileNotFoundError) as e:
+        print(f"  ❌ {path} — {e}")
+        return False
+
+
+def check_todos() -> int:
+    """Count remaining TODO markers in src/."""
+    count = 0
+    for root, _, files in os.walk("src"):
+        for f in files:
+            if f.endswith(".py"):
+                with open(os.path.join(root, f), encoding="utf-8") as fh:
+                    for line in fh:
+                        if "# TODO:" in line:
+                            count += 1
+    return count
+
+
+def run_tests() -> tuple[int, int]:
+    """Run pytest and return (passed, total)."""
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "tests/", "--tb=no", "-q"],
+            capture_output=True, text=True, timeout=300,
+        )
+        output = result.stdout
+        passed_match = re.search(r"(\d+) passed", output)
+        failed_match = re.search(r"(\d+) failed", output)
+        passed = int(passed_match.group(1)) if passed_match else 0
+        failed = int(failed_match.group(1)) if failed_match else 0
+        return passed, passed + failed
+    except Exception as e:
+        print(f"  ⚠️  pytest error: {e}")
+        return 0, 0
+
+
+def validate():
+    print("🔍 Kiểm tra bài nộp Lab 18: Production RAG\n")
+    errors = 0
+
+    # 1. Source files
+    print("📁 Source code:")
+    for f in ["src/m1_chunking.py", "src/m2_search.py", "src/m3_rerank.py",
+              "src/m4_eval.py", "src/pipeline.py"]:
+        if not check_file(f):
+            errors += 1
+
+    # 2. Reports
+    print("\n📊 Reports:")
+    if check_file("reports/ragas_report.json"):
+        if not check_json("reports/ragas_report.json", ["aggregate", "num_questions"]):
+            errors += 1
+    else:
+        errors += 1
+    check_file("reports/naive_baseline_report.json", required=False)
+
+    # 3. Analysis
+    print("\n📝 Analysis:")
+    check_file("analysis/failure_analysis.md")
+    check_file("analysis/group_report.md")
+
+    # 4. Individual reflections — bài cá nhân yêu cầu analysis/reflection_[HọTên].md
+    # (cũng chấp nhận analysis/reflections/ cho format nhóm cũ)
+    print("\n👤 Individual reflections:")
+    found = []
+    for ref_dir in ["analysis", "analysis/reflections"]:
+        if os.path.isdir(ref_dir):
+            found += [f"{ref_dir}/{f}" for f in os.listdir(ref_dir)
+                      if f.startswith("reflection_") and f.endswith(".md") and not f.endswith("_TEMPLATE.md")]
+    if found:
+        for r in found:
+            print(f"  ✅ {r}")
+    else:
+        print("  ⚠️  Chưa có file reflection cá nhân (analysis/reflection_[HọTên].md)")
+
+    # 5. TODO count
+    print("\n🔧 TODO markers:")
+    todo_count = check_todos()
+    if todo_count == 0:
+        print("  ✅ Không còn TODO nào")
+    else:
+        print(f"  ⚠️  Còn {todo_count} TODO chưa implement")
+
+    # 6. Tests
+    print("\n🧪 Auto-tests:")
+    passed, total = run_tests()
+    if total > 0:
+        pct = passed / total * 100
+        print(f"  {'✅' if pct >= 80 else '⚠️'} {passed}/{total} tests passed ({pct:.0f}%)")
+    else:
+        print("  ⚠️  Không chạy được tests")
+
+    # 7. Summary
+    print("\n" + "=" * 50)
+    if errors == 0:
+        print("🚀 Bài lab sẵn sàng để nộp!")
+    else:
+        print(f"❌ Có {errors} lỗi. Sửa trước khi nộp.")
+    print("=" * 50)
+
+
+if __name__ == "__main__":
+    validate()
